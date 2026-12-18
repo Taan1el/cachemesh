@@ -1,5 +1,5 @@
 import type { CacheItemMetadata } from './types.js';
-import { estimateBytes, globToRegExp } from './lru.js';
+import { estimateBytes, matchesGlob } from './lru.js';
 
 interface LFUNode<T> {
   key: string;
@@ -260,10 +260,9 @@ export class LFUCache<T = unknown> {
   }
 
   public purgePattern(pattern: string): string[] {
-    const regex = globToRegExp(pattern);
     const purgedKeys: string[] = [];
     for (const key of this.items.keys()) {
-      if (regex.test(key)) {
+      if (matchesGlob(pattern, key)) {
         this.delete(key);
         purgedKeys.push(key);
       }

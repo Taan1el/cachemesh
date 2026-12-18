@@ -22,14 +22,38 @@ export function estimateBytes(val: unknown): number {
   }
 }
 
-// Converts a glob pattern (`*` = any run of characters, `?` = one character)
-// into a RegExp, escaping every other regex metacharacter first. Without the
-// escaping step, a key like "v1.2.3" would treat "." as "match anything" and
-// a pattern containing "(" or "[" would throw instead of matching literally.
-export function globToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  const withWildcards = escaped.replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${withWildcards}$`);
+// Matches a key against a glob pattern: `*` is any run of characters
+// (including none), `?` is exactly one character, and every other character
+// matches only itself, so "v1.2.*" never treats "." as a wildcard and "(" or
+// "[" need no escaping. It walks the key once and, on a mismatch, only steps
+// back to the most recent `*`, so the work is at most key length times
+// pattern length. A regular expression built from the pattern would backtrack
+// through every way of splitting the key between stars, which takes seconds
+// for a pattern such as "*a*a*a*a*b" against one long key and stalls every
+// other request meanwhile.
+export function matchesGlob(pattern: string, key: string): boolean {
+  let p = 0;
+  let k = 0;
+  let starAt = -1;
+  let keyAtStar = 0;
+  while (k < key.length) {
+    if (p < pattern.length && (pattern[p] === '?' || (pattern[p] !== '*' && pattern[p] === key[k]))) {
+      p += 1;
+      k += 1;
+    } else if (p < pattern.length && pattern[p] === '*') {
+      starAt = p;
+      keyAtStar = k;
+      p += 1;
+    } else if (starAt !== -1) {
+      p = starAt + 1;
+      keyAtStar += 1;
+      k = keyAtStar;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === '*') p += 1;
+  return p === pattern.length;
 }
 
 export class LRUCache<T = unknown> {
@@ -243,10 +267,9 @@ export class LRUCache<T = unknown> {
   }
 
   public purgePattern(pattern: string): string[] {
-    const regex = globToRegExp(pattern);
     const purgedKeys: string[] = [];
     for (const [key, node] of this.items.entries()) {
-      if (regex.test(key)) {
+      if (matchesGlob(pattern, key)) {
         this.removeNode(node);
         this.items.delete(key);
         this.totalMemoryBytes -= node.sizeBytes;
