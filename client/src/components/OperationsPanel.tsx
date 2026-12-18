@@ -3,6 +3,7 @@ import { Search, PenLine, Eraser, Settings } from 'lucide-react';
 import type { CacheConfig, EvictionPolicy, InvalidationPatternResult } from '../../../shared/types.js';
 import { getItem, setItem, purgePattern, updateConfig } from '../services/index.js';
 import { pluralize } from '../utils/pluralize.js';
+import { ErrorSummary, type Problem } from './ErrorSummary.js';
 import { errorMessage } from '../utils/errors.js';
 
 interface OperationsPanelProps {
@@ -18,23 +19,26 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
   const [getKey, setGetKey] = useState(selectedKey || 'user:101');
   const [getResult, setGetResult] = useState<Awaited<ReturnType<typeof getItem>> | null>(null);
   const [getLoading, setGetLoading] = useState(false);
-  const [getError, setGetError] = useState<string | null>(null);
+  const [getProblems, setGetProblems] = useState<Problem[]>([]);
 
   // SET state
   const [setKeyInput, setSetKeyInput] = useState('config:custom-token');
   const [setValueInput, setSetValueInput] = useState('{"rateLimit": 500, "region": "eu-central"}');
   const [setTtlInput, setSetTtlInput] = useState<number>(45);
   const [setSuccess, setSetSuccess] = useState<string | null>(null);
+  const [setProblems, setSetProblems] = useState<Problem[]>([]);
 
   // PURGE state
   const [purgePatternInput, setPurgePatternInput] = useState('user:*');
   const [purgeResult, setPurgeResult] = useState<InvalidationPatternResult | null>(null);
+  const [purgeProblems, setPurgeProblems] = useState<Problem[]>([]);
 
   // CONFIG state
   const [capacityInput, setCapacityInput] = useState<number>(config?.capacity || 50);
   const [defaultTtlInput, setDefaultTtlInput] = useState<number>(config?.defaultTtlSeconds || 60);
   const [policyInput, setPolicyInput] = useState<EvictionPolicy>(config?.policy || 'LRU');
   const [configSuccess, setConfigSuccess] = useState<string | null>(null);
+  const [configProblems, setConfigProblems] = useState<Problem[]>([]);
 
   // Synchronize when parent passes selectedKey
   React.useEffect(() => {
@@ -55,9 +59,12 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
 
   const handleGet = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!getKey) return;
+    if (!getKey.trim()) {
+      setGetProblems([{ message: 'Enter a key to retrieve, for example "user:101".', fieldId: 'get-key-input' }]);
+      return;
+    }
     setGetLoading(true);
-    setGetError(null);
+    setGetProblems([]);
     setGetResult(null);
 
     try {
@@ -65,7 +72,7 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       setGetResult(res);
       onMutated();
     } catch (err) {
-      setGetError(errorMessage(err, 'Key not found'));
+      setGetProblems([{ message: errorMessage(err, 'The key could not be read. Check the key and try again.'), fieldId: 'get-key-input' }]);
     } finally {
       setGetLoading(false);
     }
@@ -74,6 +81,11 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
   const handleSet = async (e: React.FormEvent) => {
     e.preventDefault();
     setSetSuccess(null);
+    if (!setKeyInput.trim()) {
+      setSetProblems([{ message: 'Enter a key to save, for example "config:custom-token".', fieldId: 'set-key-input' }]);
+      return;
+    }
+    setSetProblems([]);
     try {
       let parsedValue: unknown = setValueInput;
       try {
@@ -85,25 +97,31 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       setSetSuccess(`Key "${setKeyInput}" saved.`);
       onMutated();
     } catch (err) {
-      alert(`Set failed: ${errorMessage(err, 'unknown error')}`);
+      setSetProblems([{ message: errorMessage(err, 'The key could not be saved. Try again.'), fieldId: 'set-key-input' }]);
     }
   };
 
   const handlePurge = async (e: React.FormEvent) => {
     e.preventDefault();
     setPurgeResult(null);
+    if (!purgePatternInput.trim()) {
+      setPurgeProblems([{ message: 'Enter a pattern to purge. Use * as a wildcard, for example "user:*".', fieldId: 'purge-pattern-input' }]);
+      return;
+    }
+    setPurgeProblems([]);
     try {
       const res = await purgePattern(purgePatternInput);
       setPurgeResult(res);
       onMutated();
     } catch (err) {
-      alert(`Purge failed: ${errorMessage(err, 'unknown error')}`);
+      setPurgeProblems([{ message: errorMessage(err, 'The pattern could not be purged. Try again.'), fieldId: 'purge-pattern-input' }]);
     }
   };
 
   const handleUpdateConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setConfigSuccess(null);
+    setConfigProblems([]);
     try {
       await updateConfig({
         capacity: capacityInput,
@@ -113,7 +131,7 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       setConfigSuccess('Settings saved.');
       onMutated();
     } catch (err) {
-      alert(`Update failed: ${errorMessage(err, 'unknown error')}`);
+      setConfigProblems([{ message: errorMessage(err, 'The settings could not be saved. Check the values and try again.'), fieldId: 'config-capacity-input' }]);
     }
   };
 
@@ -160,7 +178,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
 
       <div className="workbench-body">
         {activeTab === 'get' && (
-          <form onSubmit={handleGet} className="ops-form">
+          <form onSubmit={handleGet} className="ops-form" noValidate>
+            <ErrorSummary problems={getProblems} />
             <div className="field">
               <label className="field-label" htmlFor="get-key-input">Key to retrieve</label>
               <div className="input-group">
@@ -170,7 +189,6 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
                   value={getKey}
                   onChange={(e) => setGetKey(e.target.value)}
                   placeholder="e.g. user:101"
-                  required
                 />
                 <button type="submit" className="btn btn-primary" disabled={getLoading}>
                   {getLoading ? 'Fetching' : 'Get key'}
@@ -180,8 +198,6 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
                 If the key is not cached, it is read from the origin store and cached.
               </span>
             </div>
-
-            {getError && <div className="alert alert-error">{getError}</div>}
 
             {getResult && (
               <div className="result-viewer">
@@ -204,7 +220,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
         )}
 
         {activeTab === 'set' && (
-          <form onSubmit={handleSet} className="ops-form">
+          <form onSubmit={handleSet} className="ops-form" noValidate>
+            <ErrorSummary problems={setProblems} />
             <div className="field">
               <label className="field-label" htmlFor="set-key-input">Key</label>
               <input
@@ -244,7 +261,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
         )}
 
         {activeTab === 'purge' && (
-          <form onSubmit={handlePurge} className="ops-form">
+          <form onSubmit={handlePurge} className="ops-form" noValidate>
+            <ErrorSummary problems={purgeProblems} />
             <div className="field">
               <label className="field-label" htmlFor="purge-pattern-input">Wildcard pattern</label>
               <div className="input-group">
@@ -254,7 +272,6 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
                   value={purgePatternInput}
                   onChange={(e) => setPurgePatternInput(e.target.value)}
                   placeholder="e.g. user:*"
-                  required
                 />
                 <button type="submit" className="btn btn-primary">
                   Purge pattern
@@ -279,7 +296,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
         )}
 
         {activeTab === 'config' && (
-          <form onSubmit={handleUpdateConfig} className="ops-form">
+          <form onSubmit={handleUpdateConfig} className="ops-form" noValidate>
+            <ErrorSummary problems={configProblems} />
             <div className="form-grid-2">
               <div className="field">
                 <label className="field-label" htmlFor="config-capacity-input">Max capacity (items)</label>

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, Eye, Trash2, Inbox } from 'lucide-react';
 import type { CacheItemMetadata } from '../../../shared/types.js';
 import { deleteItem, clearAll } from '../services/index.js';
 import { errorMessage } from '../utils/errors.js';
+import { ErrorSummary, type Problem } from './ErrorSummary.js';
 
 interface CacheExplorerProps {
   entries: CacheItemMetadata[];
@@ -14,6 +15,12 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
   const [filter, setFilter] = useState('');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [, setNow] = useState(Date.now());
+  const [problems, setProblems] = useState<Problem[]>([]);
+  // Where focus goes once the entries list has refreshed after a delete or clear:
+  // the first of these keys that is still listed, else the section heading.
+  const focusAfter = useRef<string[] | null>(null);
+  const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Tick every second to update TTL countdowns.
   useEffect(() => {
@@ -21,35 +28,50 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
     return () => clearInterval(timer);
   }, []);
 
+  const filteredEntries = useMemo(
+    () => entries.filter((e) => e.key.toLowerCase().includes(filter.toLowerCase())),
+    [entries, filter]
+  );
+
+  useEffect(() => {
+    const wanted = focusAfter.current;
+    if (!wanted) return;
+    focusAfter.current = null;
+    const next = wanted.find((key) => deleteButtons.current.has(key));
+    (next ? deleteButtons.current.get(next) : headingRef.current)?.focus();
+  }, [entries]);
+
   const handleDelete = async (key: string) => {
+    const keys = filteredEntries.map((entry) => entry.key);
+    const at = keys.indexOf(key);
+    setProblems([]);
     try {
       await deleteItem(key);
+      focusAfter.current = [keys[at + 1], keys[at - 1]].filter((neighbour): neighbour is string => Boolean(neighbour));
       onMutated();
     } catch (err) {
-      alert(`Delete failed: ${errorMessage(err, 'unknown error')}`);
+      setProblems([{ message: `"${key}" could not be deleted. ${errorMessage(err, 'Try again.')}` }]);
     }
   };
 
   const handleClearAll = async () => {
     if (window.confirm('Clear all entries from the cache?')) {
+      setProblems([]);
       try {
         await clearAll();
+        focusAfter.current = [];
         onMutated();
       } catch (err) {
-        alert(`Clear failed: ${errorMessage(err, 'unknown error')}`);
+        setProblems([{ message: `The cache could not be cleared. ${errorMessage(err, 'Try again.')}` }]);
       }
     }
   };
-
-  const filteredEntries = entries.filter((e) =>
-    e.key.toLowerCase().includes(filter.toLowerCase())
-  );
 
   return (
     <section aria-labelledby="explorer-heading">
       <div className="explorer-toolbar">
         <div>
-          <h2 id="explorer-heading" className="section-heading">Keys in cache ({entries.length})</h2>
+          <h2 id="explorer-heading" className="section-heading" tabIndex={-1} ref={headingRef}>Keys in cache ({entries.length})</h2>
         </div>
         <div className="explorer-controls">
           <div className="search-field">
@@ -67,6 +89,8 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
           </button>
         </div>
       </div>
+
+      <ErrorSummary problems={problems} />
 
       {filteredEntries.length === 0 ? (
         <div className="empty-state">
@@ -128,6 +152,10 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
                             <Eye size={16} aria-hidden="true" />
                           </button>
                           <button
+                            ref={(node) => {
+                              if (node) deleteButtons.current.set(entry.key, node);
+                              else deleteButtons.current.delete(entry.key);
+                            }}
                             className="icon-btn danger"
                             onClick={() => handleDelete(entry.key)}
                             title="Delete key"
