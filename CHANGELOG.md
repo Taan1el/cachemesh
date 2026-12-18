@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [1.2.0] - 2026-12-18
+
+### Added
+- `GET /livez` (always cheap) and `GET /readyz` (checks the origin database, 503 while shutting down) next to `/api/health`. The Docker image has a health check on `/livez`.
+- Per-address rate limits: purge, clear and the stampede simulation share `RATE_LIMIT_BULK_RPM` (30 a minute), the other writes `RATE_LIMIT_WRITE_RPM` (600 a minute). Over the limit the API answers 429 with `Retry-After`.
+- JSON logs on stdout with a request id per request (`X-Request-Id` is accepted or generated and echoed). `LOG_LEVEL` sets the level. Keys, bearer values and query strings are never logged.
+- `TRUST_PROXY` (a hop count, default 0) decides how many `X-Forwarded-For` entries are believed.
+- On SIGTERM or SIGINT the server stops reporting ready, lets open requests finish for up to `SHUTDOWN_TIMEOUT_MS`, stops the expiry sweep and closes the database.
+
+### Changed
+- Error responses are `application/problem+json` with `type`, `title`, `status`, `detail` and `instance`, and keep the `success` and `error` fields.
+- Request bodies are limited to 64 kB (413 above that); bodies that are not JSON or are compressed get 415; malformed JSON gets a 400 that says so.
+- Routes refuse unknown body fields and query parameters. Keys and origin ids are limited to 256 characters, patterns to 256, categories to 64, names to 200, TTLs to one year and capacity to 100000. The in-browser demo applies the same limits.
+- The dashboard shows the server's own error text, for example how long to wait after a rate limit, instead of the HTTP status text.
+- The origin database records its schema version and sets a 5 second busy timeout and foreign keys on every connection. Files made by earlier versions open unchanged.
+
+### Fixed
+- A purge pattern with several `*` wildcards could hold the server for tens of seconds while a regular expression backtracked over a long key. Patterns are now matched in time proportional to key length times pattern length.
+
+### Security
+- Security headers on every response (HSTS, nosniff, Referrer-Policy, Permissions-Policy, COOP, frame denial and a CSP that matches the Pages build), no `X-Powered-By`, and `Cache-Control: no-store` on the API.
+- Cross-origin requests are no longer allowed (the CORS middleware is removed); the dashboard is served by the same server and the dev server proxies `/api`.
+- Unexpected errors are logged on the server and answered with a generic message and the request id.
+
 ## [1.1.0] - 2026-11-17
 
 ### Added
@@ -12,25 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Import from CSV, one key per line, Redis `MONITOR` output (keys from `GET`, `MGET`, `HGET`, `HGETALL` and `EXISTS`) or a workspace backup, with limits of 16 MiB and 100000 accesses.
 - Export of the workspace as JSON and of the results as CSV.
 - Saving of the workspace in the browser, an install manifest and offline use after the first visit, with a notice and a Reload button when a new version is ready.
-
-### Fixed
-- A saved workspace that cannot be read can now be replaced by importing a file; the Import button used to stay disabled.
-- The target hit rate field no longer shows values such as 56.99999999999999 or drifts when saved again.
-- A CSV error now names the right row when blank lines come before it, and capitalised headers and spaces around timestamps are accepted.
-- The offline page now revalidates the app page with the server before using its cached copy, so an update is not hidden behind the browser cache.
-- The distinct key count is no longer recomputed on every keystroke.
-
-## [Unreleased]
-
-### Added
 - A test that checks every scrollable block in the dashboard is a labelled, focusable region.
 - Automated accessibility tests that run the dashboard through axe (WCAG 2 A and AA) in the default view, every workbench tab, an expanded cache entry, a stampede result and the API key prompt. No violations were found, so no product changes were needed.
 - Optional API key for write requests. Set `CACHEMESH_API_KEY` and every request that changes state needs it as a bearer token or `X-API-Key` header; unauthenticated requests get `401`. Reads stay open, `/api/health` reports `writeAccess`, and with no key set nothing changes.
 - The dashboard shows a masked key field when the server requires a key, keeps the key in `sessionStorage` for the tab, and explains a `401` instead of showing "Unauthorized".
-
-### Fixed
-- Darkened the secondary text color so small notes under the stats reach a 5:1 contrast ratio.
-- Made the stats strip, the keys table, expanded values and fetched values reachable with the keyboard by giving each a label and a tab stop.
 
 ### Changed
 - Redesigned the dashboard: a light paper theme with one teal accent color, replacing the dark navy theme and its five neon accent colors.
@@ -42,6 +53,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Rebuilt the key explorer as a table (key, hits, size, TTL, actions) instead of a card grid.
 - Resized every button, input and table row so no control is shorter than 44px.
 - Rewrote the UI copy in plain terms ("Send 30 requests", "Stampede test", "Keys in cache") and removed promotional and jargon-heavy phrasing.
+
+### Fixed
+- A saved workspace that cannot be read can now be replaced by importing a file; the Import button used to stay disabled.
+- The target hit rate field no longer shows values such as 56.99999999999999 or drifts when saved again.
+- A CSV error now names the right row when blank lines come before it, and capitalised headers and spaces around timestamps are accepted.
+- The offline page now revalidates the app page with the server before using its cached copy, so an update is not hidden behind the browser cache.
+- The distinct key count is no longer recomputed on every keystroke.
+- Darkened the secondary text color so small notes under the stats reach a 5:1 contrast ratio.
+- Made the stats strip, the keys table, expanded values and fetched values reachable with the keyboard by giving each a label and a tab stop.
 
 ## [1.0.0] - 2026-09-13
 

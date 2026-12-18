@@ -1,6 +1,6 @@
 {
   "name": "@cachemesh/client",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "CacheMesh React dashboard: stampede simulator, key explorer, and GET/SET/purge workbench",
   "private": true,
   "type": "module",

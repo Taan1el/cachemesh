@@ -56,6 +56,11 @@ No variable is required to run the defaults shown above.
 |---|---|---|---|
 | `PORT` | server | `4002` | Port the Express gateway listens on. See `server/.env.example`. |
 | `CACHEMESH_API_KEY` | server | unset | When set, every request that changes state needs this key (see [Authentication](#authentication)). Blank counts as unset. |
+| `LOG_LEVEL` | server | `info` (`silent` under test) | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent`. Logs are JSON lines on stdout. |
+| `TRUST_PROXY` | server | `0` | Number of reverse proxies in front of the server. Only that many `X-Forwarded-For` entries are believed for the client address the rate limits count. Never `true`. |
+| `RATE_LIMIT_BULK_RPM` | server | `30` | Requests per minute per client address to purge, clear and the stampede simulation. |
+| `RATE_LIMIT_WRITE_RPM` | server | `600` | Requests per minute per client address to the other routes that change state. |
+| `SHUTDOWN_TIMEOUT_MS` | server | `10000` | How long SIGTERM or SIGINT waits for open requests before closing the rest. |
 | `VITE_API_TARGET` | client (dev only) | `http://localhost:4002` | Where the Vite dev server proxies `/api` requests, for when the server runs on a different port. See `client/.env.example`. |
 
 ## Scripts
@@ -123,7 +128,12 @@ cachemesh/
     src/components/       Header, StatsBar, StampedeSandbox, CacheExplorer, OperationsPanel, DemoBanner
     src/services/         api.ts (real), demoApi.ts (browser), index.ts (the switch), browserOriginStore.ts
   server/                 Express API
-    src/app.ts            Express app: CORS, JSON body parsing, API mount, static client build
+    src/app.ts            Express app: headers, request ids, probes, body limits, API mount, static client build, error handler
+    src/config.ts         Environment settings, checked at start
+    src/logger.ts         pino JSON logger with redaction
+    src/lifecycle.ts      SIGTERM and SIGINT shutdown
+    src/middleware/        API key guard, security headers, JSON-only bodies, rate limits, request context
+    src/utils/             Problem responses and input checks
     src/db/origin.ts       SQLite-backed OriginStore implementation
     src/controllers/       Request validation and response shaping
     src/routes/             Route table
@@ -135,7 +145,7 @@ cachemesh/
 
 ## API reference
 
-All routes are mounted under `/api`. Errors are always `{ "success": false, "error": "..." }`; most successful responses are `{ "success": true, "data": ... }`, except `/api/health` (no wrapper) and `/api/cache/clear` (`{ "success": true, "message": "..." }`, no `data`). Checked against `server/src/routes/api.routes.ts` and `server/src/controllers/cache.controller.ts`.
+All routes are mounted under `/api`. Errors are `application/problem+json`: `{ "type", "title", "status", "detail", "instance", "success": false, "error": "..." }`, where `error` is the same text earlier versions sent and `instance` names the request id from the `X-Request-Id` header. Most successful responses are `{ "success": true, "data": ... }`, except `/api/health` (no wrapper) and `/api/cache/clear` (`{ "success": true, "message": "..." }`, no `data`). Checked against `server/src/routes/api.routes.ts` and `server/src/controllers/cache.controller.ts`.
 
 | Method | Path | Body / query | Response data | Errors |
 |---|---|---|---|---|
@@ -151,6 +161,8 @@ All routes are mounted under `/api`. Errors are always `{ "success": false, "err
 | POST | `/api/cache/stampede-demo` | `{ key, concurrentRequests, simulatedOriginDelayMs?, useSingleflight? }` | `StampedeDemoResult` | 400 invalid `key`/`concurrentRequests`/delay, 500 |
 | GET | `/api/origin/entities` | - | `OriginEntity[]` | 500 |
 | POST | `/api/origin/entities` | `{ id, category, name, payload? }` | `OriginEntity` | 400 invalid field, 500 |
+
+Every route refuses unknown body fields and query parameters with a 400. Keys and origin ids are at most 256 characters, patterns 256, categories 64, names 200; TTLs are at most 31536000 seconds and capacity at most 100000 (`shared/limits.ts`). Bodies are JSON only (415 otherwise, and for compressed bodies) and at most 64 kB (413). Purge, clear and the stampede simulation share a per-address limit, the other writes a looser one; over it the API answers 429 with `Retry-After`. Responses carry `Cache-Control: no-store`.
 
 Shapes (`CacheStats`, `CacheItemMetadata`, `CacheConfig`, `StampedeDemoResult`, `InvalidationPatternResult`, `OriginEntity`) are defined in `shared/types.ts`.
 
@@ -173,11 +185,23 @@ A missing or wrong key gets `401` with `{ "success": false, "error": "..." }` an
 
 Reads stay open so dashboards and health checks keep working, which includes `GET /api/cache/item/:key`: on a miss it loads the origin value into the cache. When the server reports `writeAccess: "api-key"`, the dashboard shows a masked key field and sends the key with each change; the key is kept in `sessionStorage` for that tab only. This is one shared key, not a user system, and it does not encrypt traffic, so put the server behind HTTPS before exposing it.
 
+### Health and shutdown
+
+| Path | Answers |
+|---|---|
+| `GET /livez` | `{ "status": "alive" }` while the process runs. It checks nothing else, so use it for restarts. |
+| `GET /readyz` | `{ "status": "ready" }` when the origin database answers; 503 with `unavailable` when it does not, or `shutting_down` once SIGTERM or SIGINT arrives. Use it for traffic. |
+| `GET /api/health` | Unchanged: cache counters and `writeAccess`. |
+
+On SIGTERM or SIGINT the server marks itself not ready, stops accepting connections, closes idle keep-alive connections, waits up to `SHUTDOWN_TIMEOUT_MS` for open requests, stops the expiry sweep, closes the database and exits.
+
 ## Testing
 
 - **Cache engines** (`server/test`): LRU and LFU eviction order and tie-breaking, TTL expiry (lazy and via the background sweep), wildcard purge including regex-metacharacter keys, singleflight coalescing under concurrency.
 - **API** (`server/test`, via `supertest`): the happy path for every route, input validation (400s), the 404 path, and that error responses never leak internal detail.
-- **API key guard** (`server/test/api-key.test.ts`): open mode, blank key treated as unset, 401 for a missing, wrong, differently sized or wrong-scheme key on every write route, both header forms accepted, reads left open, CORS preflight answered without a key.
+- **API key guard** (`server/test/api-key.test.ts`): open mode, blank key treated as unset, 401 for a missing, wrong, differently sized or wrong-scheme key on every write route, both header forms accepted, reads left open, no cross-origin access granted.
+- **Server hardening** (`server/test/hardening.test.ts`): security headers, 413, 415 and malformed JSON, the generic 500, unknown fields and length limits, parameterized SQL, rate limits and `TRUST_PROXY`, settings checks, `/livez` and `/readyz`, the shutdown routine, log lines and redaction, and opening a 1.1.0 database file.
+- **Purge matching** (`server/test/glob.test.ts`): `*` and `?` rules, literal metacharacters, and patterns with many stars staying fast.
 - **Client** (`client/src/test`, React Testing Library): dashboard rendering and polling, the stampede sandbox, tab switching, accessible labels on every workbench field, the API key bar and the bearer header on writes.
 - **Demo adapter** (`client/src/test/demoApi.test.ts`): the seeded catalog, cold miss then warm hit, the not-found error message matching the real API, set/list/delete, purge, stampede coalescing, config validation, persistence across a new store instance, and reset.
 
@@ -191,7 +215,7 @@ The client suite includes automated accessibility checks (axe, WCAG 2 A and AA) 
 ```bash
 docker compose up --build
 ```
-Serves the built client and API together at **http://localhost:4002**. To require a key for changes, export `CACHEMESH_API_KEY` before running (Compose passes it through). The image runs as the unprivileged `node` user. Docker was not available while preparing this repository, so the image is only verified by the `docker` job in CI (`docker build`); if `docker compose up` does not work for you, please open an issue.
+Serves the built client and API together at **http://localhost:4002**. To require a key for changes, export `CACHEMESH_API_KEY` before running (Compose passes it through). The image runs as the unprivileged `node` user and has a health check that calls `/livez` with node. The `docker` job in CI builds the image, runs it, checks `/livez`, `/readyz` and `/api/health`, waits for the health check to report healthy and expects a clean exit on `docker stop`.
 
 ### GitHub Pages
 `.github/workflows/pages.yml` runs `npm run build:pages` and publishes `client/dist` on every push to `main`. The deploy step is skipped while the repository is private and starts working once it is made public.
@@ -199,7 +223,7 @@ Serves the built client and API together at **http://localhost:4002**. To requir
 ## Design notes and limitations
 
 - The cache is in-memory and local to one process: it is not shared across multiple server instances, and restarting the server clears it. Only the SQLite origin data persists.
-- Without `CACHEMESH_API_KEY` there is no authentication: anyone who can reach the API can write, purge, or reconfigure the cache. With it, reads are still open and there is a single shared key with no per-user permissions or rate limits. Do not expose this server to the public internet as-is.
+- Without `CACHEMESH_API_KEY` there is no authentication: anyone who can reach the API can write, purge, or reconfigure the cache. With it, reads are still open and there is a single shared key with no per-user permissions. Rate limits count per client address in this process only. Do not expose this server to the public internet as-is.
 - Memory usage is an estimate based on serialized value length, not actual V8 heap usage.
 - The GitHub Pages demo stores its data in the browser's localStorage: it is per-browser, not shared between visitors, and can be cleared by the browser (private windows, storage limits) at any time.
 - This has not had a security review. Treat it as a demonstration of cache and stampede-protection techniques, not as a production cache in front of real traffic.
