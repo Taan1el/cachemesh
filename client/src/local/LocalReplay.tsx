@@ -4,6 +4,7 @@ import { HitRateChart } from './HitRateChart';
 import { importLog, runReplay } from './runReplay';
 import { loadWorkspaceSnapshot, saveWorkspace } from './workspace';
 import { downloadFile } from './files';
+import { persistenceMessage, requestPersistence } from './persistence';
 const FORMAT_HELP: Record<LogFormat | 'backup', string> = {
   csv: 'CSV needs a key column. Optional timestamp is nonnegative integer milliseconds, in nondecreasing order. Without timestamps, accesses are one second apart. TTL uses these times.',
   lines: 'One key per line. Blank lines are skipped and accesses are one second apart.',
@@ -15,7 +16,7 @@ export function LocalReplay() {
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [report, setReport] = useState<ReplayReport | null>(null);
   const [ready, setReady] = useState(false); const [busy, setBusy] = useState(false); const [recover, setRecover] = useState(false);
-  const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [persistence, setPersistence] = useState('');
   const [sizes, setSizes] = useState(''); const [ttl, setTtl] = useState(''); const [target, setTarget] = useState('');
   const revision = useRef(0); const active = useRef(true); const pending = useRef(false);
   const [dialog, setDialog] = useState(false); const [format, setFormat] = useState<LogFormat | 'backup'>('csv');
@@ -54,6 +55,8 @@ export function LocalReplay() {
     const nextRevision = await saveWorkspace(clean, { expectedRevision: recover ? undefined : revision.current });
     if (!active.current) return;
     revision.current = nextRevision; show(clean); setReport(result); setError(''); setReady(true); setRecover(false); setNotice('Saved in this browser. Export a backup before clearing browser data.');
+    // Asked once, after the first save, so the browser has data to protect.
+    void requestPersistence().then(status => { if (active.current) setPersistence(persistenceMessage(status)); });
   }
   async function apply() {
     if (pending.current) return; pending.current = true; setBusy(true); setError('');
@@ -84,7 +87,7 @@ export function LocalReplay() {
   return <main className="local-main"><header className="local-heading"><div><h1>CacheMesh</h1><p>Replay an access log before choosing a cache size.</p></div><button disabled={busy || !(ready || recover)} onClick={event => { opener.current = event.currentTarget; setFile(null); setReplacement(null); setImportError(''); setDialog(true); }}>Import file</button></header>
     <p className="local-boundary">This is an offline analyzer, not a running cache gateway. Results describe this log with an initially empty cache; capacities count keys, not bytes.</p>
     {error && <div role="alert" className="local-error">{error} <button disabled={busy} onClick={() => void reload()}>Reload saved</button></div>}
-    <p role="status" className="local-status">{busy ? 'Processing locally...' : notice || 'Import CSV or one key per line to begin.'}</p>
+    <p role="status" className="local-status">{busy ? 'Processing locally...' : <>{notice || 'Import CSV or one key per line to begin.'}{persistence && ` ${persistence}`}</>}</p>
     {notice.startsWith('Saved') && <button className="local-backup" disabled={busy} onClick={() => { downloadFile('cachemesh-workspace.json', JSON.stringify(data, null, 2), 'application/json'); setNotice('Backup exported. Keep it outside this browser.'); }}>Export a workspace backup</button>}
     <div className="local-stats"><div><span>Accesses</span><strong>{data.accesses.length.toLocaleString()}</strong></div><div><span>Distinct keys</span><strong>{distinctKeys.toLocaleString()}</strong></div><div><span>Tested capacities</span><strong>{data.settings.sizes.length}</strong></div></div>
     <div className="local-grid"><section className="local-controls" aria-labelledby="settings-title"><h2 id="settings-title">Replay settings</h2><label htmlFor="capacities">Capacities, in keys</label><input id="capacities" value={sizes} disabled={!enabled} onChange={event => setSizes(event.target.value)} /><p>Comma-separated integers, up to 12 sizes.</p><label htmlFor="ttl">Fixed TTL, milliseconds</label><input id="ttl" type="number" min="1" max="86400000" value={ttl} disabled={!enabled} onChange={event => setTtl(event.target.value)} /><label htmlFor="target">Target hit rate, percent</label><input id="target" type="number" min="0" max="100" step="any" value={target} disabled={!enabled} onChange={event => setTarget(event.target.value)} /><button disabled={!enabled} onClick={() => void apply()}>Save and replay</button><p>LRU evicts the least recently used key. LFU counts uses since insertion and breaks ties by recency. TTL expires at insertion time plus the chosen duration; hits do not refresh it. At capacity, TTL evicts the oldest inserted key. LRU and LFU do not expire keys.</p></section>

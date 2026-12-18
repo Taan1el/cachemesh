@@ -19,6 +19,26 @@ export class WorkspaceConflictError extends Error {
   }
 }
 
+/** A write the browser refused. The data on the page is untouched; the message says what to do. */
+export class StorageWriteError extends Error {
+  readonly quota: boolean;
+  constructor(quota: boolean, options?: { cause?: unknown }) {
+    super(quota
+      ? 'This browser has no space left to save your workspace. Nothing on this page was lost. Export a backup, free some browser storage, then try saving again.'
+      : 'This browser could not save your workspace. Nothing on this page was lost. Export a backup, then try saving again.', options);
+    this.name = 'StorageWriteError';
+    this.quota = quota;
+  }
+}
+
+// Our own errors (a stale revision, a bad value) already say what to do.
+// What the browser throws, such as QuotaExceededError, does not.
+function writeFailure(error: unknown): unknown {
+  if (error instanceof WorkspaceConflictError || error instanceof StorageWriteError) return error;
+  if (error instanceof DOMException) return new StorageWriteError(error.name === 'QuotaExceededError', { cause: error });
+  return error;
+}
+
 type Migration = (database: IDBDatabase, transaction: IDBTransaction) => void;
 
 // Add one migration per database version. IndexedDB applies the whole upgrade
@@ -179,9 +199,9 @@ export function saveWorkspace<T>(data: T, options?: { mode?: WorkspaceMode; expe
           }
         };
       });
-    });
+    }).catch((error: unknown) => { throw writeFailure(error); });
   } catch (error: unknown) {
-    return Promise.reject(error);
+    return Promise.reject(writeFailure(error));
   }
 }
 
@@ -198,5 +218,5 @@ export function loadMode(): Promise<WorkspaceMode> {
 }
 
 export function saveMode(mode: WorkspaceMode): Promise<void> {
-  return serialize(() => writeRecords([{ key: MODE_KEY, value: mode }]));
+  return serialize(() => writeRecords([{ key: MODE_KEY, value: mode }])).catch((error: unknown) => { throw writeFailure(error); });
 }
