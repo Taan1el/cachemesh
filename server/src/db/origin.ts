@@ -15,6 +15,66 @@ import { findPackageDir } from '../lib/repoPaths.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = findPackageDir(__dirname, '@cachemesh/server');
 
+/** Settings every connection needs. They are per connection in SQLite, so they are applied each time one opens. */
+export function applyConnectionSettings(db: DatabaseSync): void {
+  // WAL lets readers and the writer work at once; NORMAL syncs at
+  // checkpoints, which is safe in WAL mode. The timeout makes a second writer
+  // wait for the lock instead of failing at once.
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA foreign_keys = ON;');
+}
+
+// Schema changes are numbered steps. The number applied so far is kept in
+// SQLite's own `PRAGMA user_version`; each step runs once, in order, inside a
+// transaction together with the version bump, so a failed step leaves the
+// database as it was. Never edit a step that has shipped: add the next one.
+type Migration = (db: DatabaseSync) => void;
+
+/** Version 1 is the table as released up to 1.1.0, which had no version number. IF NOT EXISTS lets an older file pass through unchanged. */
+const baseline: Migration = (db) => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS origin_entities (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      name TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+};
+
+export const ORIGIN_MIGRATIONS: readonly Migration[] = [baseline];
+export const ORIGIN_SCHEMA_VERSION = ORIGIN_MIGRATIONS.length;
+
+export function originSchemaVersion(db: DatabaseSync): number {
+  return (db.prepare('PRAGMA user_version;').get() as { user_version: number }).user_version;
+}
+
+/** Brings the origin database up to the current schema. Safe to call on every start. */
+export function migrateOrigin(db: DatabaseSync): number {
+  const current = originSchemaVersion(db);
+  if (current > ORIGIN_SCHEMA_VERSION) {
+    throw new Error(
+      `The origin database is at schema version ${current}, but this build of CacheMesh only knows up to ${ORIGIN_SCHEMA_VERSION}. Run a newer build, or restore a backup made before the upgrade.`
+    );
+  }
+  for (let version = current + 1; version <= ORIGIN_SCHEMA_VERSION; version += 1) {
+    db.exec('BEGIN IMMEDIATE;');
+    try {
+      ORIGIN_MIGRATIONS[version - 1](db);
+      // PRAGMA takes no bound parameters. The number comes from the loop, never from input.
+      db.exec(`PRAGMA user_version = ${Math.trunc(version)};`);
+      db.exec('COMMIT;');
+    } catch (error) {
+      db.exec('ROLLBACK;');
+      throw error;
+    }
+  }
+  return ORIGIN_SCHEMA_VERSION;
+}
+
 export class OriginDatabase implements OriginStore {
   private db: DatabaseSync;
 
@@ -26,23 +86,24 @@ export class OriginDatabase implements OriginStore {
     }
 
     this.db = new DatabaseSync(finalPath);
-    this.initSchema();
-    this.seedDefaults();
+    try {
+      this.initSchema();
+      this.seedDefaults();
+    } catch (error) {
+      // Leave no open handle behind: the file stays usable by a newer build or a restore.
+      this.db.close();
+      throw error;
+    }
   }
 
   private initSchema(): void {
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
+    applyConnectionSettings(this.db);
+    migrateOrigin(this.db);
+  }
 
-      CREATE TABLE IF NOT EXISTS origin_entities (
-        id TEXT PRIMARY KEY,
-        category TEXT NOT NULL,
-        name TEXT NOT NULL,
-        payload TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-    `);
+  /** Cheap query the readiness probe runs; throws if the database cannot answer. */
+  public ping(): void {
+    this.db.prepare('SELECT 1').get();
   }
 
   private seedDefaults(): void {
