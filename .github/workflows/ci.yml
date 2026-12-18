@@ -53,11 +53,22 @@ jobs:
           done
           test "$ok" = "1"
           grep -qi '<div id="root"' index.html
-          healthy=0
-          for p in /health /api/health /healthz; do
-            if curl -fsS http://127.0.0.1:4002$p > /dev/null; then echo "health ok at $p"; healthy=1; break; fi
+          curl -fsS http://127.0.0.1:4002/livez | grep -q '"alive"'
+          curl -fsS http://127.0.0.1:4002/readyz | grep -q '"ready"'
+          curl -fsS http://127.0.0.1:4002/api/health | grep -q '"ok"'
+      - name: Check the image health check and a clean stop
+        run: |
+          status=starting
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' cachemesh)
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
           done
-          test "$healthy" = "1"
+          echo "health: $status"
+          test "$status" = "healthy"
+          docker stop --time 15 cachemesh
+          test "$(docker inspect --format '{{.State.ExitCode}}' cachemesh)" = "0"
+          docker logs cachemesh 2>&1 | grep -q '"event":"shutdown.completed"'
       - name: Container logs
         if: always()
         run: docker logs cachemesh || true

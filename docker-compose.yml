@@ -11,11 +11,12 @@ services:
       - PORT=4002
       # Empty means writes are open. Set it in your shell to require a key.
       - CACHEMESH_API_KEY=${CACHEMESH_API_KEY:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
       - cachemesh-data:/app/server/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:4002/api/health').then(r => r.ok ? process.exit(0) : process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/livez').then(r => r.ok ? process.exit(0) : process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 3
