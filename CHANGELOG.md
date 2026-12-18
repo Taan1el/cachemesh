@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.2.0] - 2026-12-18
 
 ### Added
+- The stampede test reads its key list from the origin, and an "Add an origin key" form under it saves a record through `POST /api/origin/entities`, which the dashboard did not call before.
+- A failed form submit shows a "There is a problem" summary that takes focus, links to the field and keeps what was typed. The workbench forms and the key explorer use it in place of browser dialogs.
+- After the first save of a local workspace the page asks the browser to keep its data and says whether it agreed.
 - `GET /livez` (always cheap) and `GET /readyz` (checks the origin database, 503 while shutting down) next to `/api/health`. The Docker image has a health check on `/livez`.
 - Per-address rate limits: purge, clear and the stampede simulation share `RATE_LIMIT_BULK_RPM` (30 a minute), the other writes `RATE_LIMIT_WRITE_RPM` (600 a minute). Over the limit the API answers 429 with `Retry-After`.
 - JSON logs on stdout with a request id per request (`X-Request-Id` is accepted or generated and echoed). `LOG_LEVEL` sets the level. Keys, bearer values and query strings are never logged.
@@ -16,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On SIGTERM or SIGINT the server stops reporting ready, lets open requests finish for up to `SHUTDOWN_TIMEOUT_MS`, stops the expiry sweep and closes the database.
 
 ### Changed
+- Focus moves to the next key, the previous key or the list heading after a key is deleted or the cache is cleared, instead of falling back to the page.
+- Caught errors in the dashboard are handled as `unknown` and narrowed before their message is shown.
 - Error responses are `application/problem+json` with `type`, `title`, `status`, `detail` and `instance`, and keep the `success` and `error` fields.
 - Request bodies are limited to 64 kB (413 above that); bodies that are not JSON or are compressed get 415; malformed JSON gets a 400 that says so.
 - Routes refuse unknown body fields and query parameters. Keys and origin ids are limited to 256 characters, patterns to 256, categories to 64, names to 200, TTLs to one year and capacity to 100000. The in-browser demo applies the same limits.
@@ -23,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The origin database records its schema version and sets a 5 second busy timeout and foreign keys on every connection. Files made by earlier versions open unchanged.
 
 ### Fixed
+- The stampede test offered four fixed keys, so the fifth seeded record and any record added later could not be tried. It now lists what the origin holds.
+- Retrieving, saving or purging with an empty key did nothing or used a browser dialog; the form now says what to enter.
+- A full or refusing browser store showed a raw browser error when saving a workspace. It now says there is no room, that nothing on the page was lost, and to export a backup.
 - A purge pattern with several `*` wildcards could hold the server for tens of seconds while a regular expression backtracked over a long key. Patterns are now matched in time proportional to key length times pattern length.
 
 ### Security

@@ -25,7 +25,7 @@ The interface is a light, single-column-on-mobile dashboard: a plain header with
 - **Wildcard pattern invalidation** (`user:*`, `product:*`) for bulk purges.
 - **Singleflight request coalescing**: when N concurrent requests miss the cache for the same key, exactly one origin call is made and the other N-1 share its result.
 - **Live telemetry**: hit ratio, memory estimate, capacity usage, and eviction/expiry counts, refreshed every 3 seconds.
-- **Stampede test**: send a configurable number of concurrent requests at a key, with singleflight on or off, and see origin call count, coalesced count, and total duration.
+- **Stampede test**: send a configurable number of concurrent requests at a key, with singleflight on or off, and see origin call count, coalesced count, and total duration. The key list is read from the origin, and a small form under the test adds a record to the origin so you can try your own key.
 - **Key explorer**: filter cached keys in a table, watch TTL countdowns, inspect a stored value, delete a key, or clear the cache.
 - **Get/set/purge/settings workbench** for manual testing against the running cache.
 - **GitHub Pages demo mode**: no backend required; data is seeded and persisted in your browser's localStorage, with a "Reset sample data" control.
@@ -202,7 +202,7 @@ On SIGTERM or SIGINT the server marks itself not ready, stops accepting connecti
 - **API key guard** (`server/test/api-key.test.ts`): open mode, blank key treated as unset, 401 for a missing, wrong, differently sized or wrong-scheme key on every write route, both header forms accepted, reads left open, no cross-origin access granted.
 - **Server hardening** (`server/test/hardening.test.ts`): security headers, 413, 415 and malformed JSON, the generic 500, unknown fields and length limits, parameterized SQL, rate limits and `TRUST_PROXY`, settings checks, `/livez` and `/readyz`, the shutdown routine, log lines and redaction, and opening a 1.1.0 database file.
 - **Purge matching** (`server/test/glob.test.ts`): `*` and `?` rules, literal metacharacters, and patterns with many stars staying fast.
-- **Client** (`client/src/test`, React Testing Library): dashboard rendering and polling, the stampede sandbox, tab switching, accessible labels on every workbench field, the API key bar and the bearer header on writes.
+- **Client** (`client/src/test`, React Testing Library): dashboard rendering and polling, the stampede sandbox and its origin key list, error summaries and focus after a delete, tab switching, accessible labels on every workbench field, the API key bar and the bearer header on writes.
 - **Demo adapter** (`client/src/test/demoApi.test.ts`): the seeded catalog, cold miss then warm hit, the not-found error message matching the real API, set/list/delete, purge, stampede coalescing, config validation, persistence across a new store instance, and reset.
 
 Run everything with `npm test` (or `npm run test:server` / `npm run test:client` separately).
@@ -249,4 +249,4 @@ Everything stays on your machine: the log and settings are saved in this browser
 
 This is not a running cache: it replays one log through an initially empty cache, counts keys rather than bytes, and does not model object sizes, concurrency, origin latency or changing traffic, so treat the recommendation as an estimate for that log.
 
-Export **Workspace JSON** or **Results CSV** before clearing browser data, because the browser copy is not a backup. Importing replaces the saved log after you confirm, and a stale tab cannot overwrite a newer saved version.
+Export **Workspace JSON** or **Results CSV** before clearing browser data, because the browser copy is not a backup. Importing replaces the saved log after you confirm, and a stale tab cannot overwrite a newer saved version. After the first save the page asks the browser to keep the data when space runs low and says what the browser answered. If the browser has no room left, the page says so, keeps what is on screen and asks you to export a backup.
