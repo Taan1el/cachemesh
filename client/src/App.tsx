@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import type { CacheStats, CacheItemMetadata, CacheConfig } from '../../shared/types.js';
 import { fetchStats, fetchEntries } from './services/index.js';
+import { errorMessage } from './utils/errors.js';
 import { Header } from './components/Header.js';
 import { StatsBar } from './components/StatsBar.js';
 import { StampedeSandbox } from './components/StampedeSandbox.js';
@@ -34,8 +35,8 @@ export const App: React.FC = () => {
         policy: statsData.activePolicy,
       });
       setError(null);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load cache data');
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to load cache data'));
     } finally {
       if (showLoader) setIsLoading(false);
     }

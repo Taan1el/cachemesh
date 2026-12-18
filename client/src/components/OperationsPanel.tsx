@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Search, PenLine, Eraser, Settings } from 'lucide-react';
-import type { CacheConfig, EvictionPolicy } from '../../../shared/types.js';
+import type { CacheConfig, EvictionPolicy, InvalidationPatternResult } from '../../../shared/types.js';
 import { getItem, setItem, purgePattern, updateConfig } from '../services/index.js';
 import { pluralize } from '../utils/pluralize.js';
+import { errorMessage } from '../utils/errors.js';
 
 interface OperationsPanelProps {
   config: CacheConfig | null;
@@ -15,7 +16,7 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
 
   // GET state
   const [getKey, setGetKey] = useState(selectedKey || 'user:101');
-  const [getResult, setGetResult] = useState<any>(null);
+  const [getResult, setGetResult] = useState<Awaited<ReturnType<typeof getItem>> | null>(null);
   const [getLoading, setGetLoading] = useState(false);
   const [getError, setGetError] = useState<string | null>(null);
 
@@ -27,7 +28,7 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
 
   // PURGE state
   const [purgePatternInput, setPurgePatternInput] = useState('user:*');
-  const [purgeResult, setPurgeResult] = useState<any>(null);
+  const [purgeResult, setPurgeResult] = useState<InvalidationPatternResult | null>(null);
 
   // CONFIG state
   const [capacityInput, setCapacityInput] = useState<number>(config?.capacity || 50);
@@ -63,8 +64,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       const res = await getItem(getKey);
       setGetResult(res);
       onMutated();
-    } catch (err: any) {
-      setGetError(err.message || 'Key not found');
+    } catch (err) {
+      setGetError(errorMessage(err, 'Key not found'));
     } finally {
       setGetLoading(false);
     }
@@ -74,7 +75,7 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
     e.preventDefault();
     setSetSuccess(null);
     try {
-      let parsedValue: any = setValueInput;
+      let parsedValue: unknown = setValueInput;
       try {
         parsedValue = JSON.parse(setValueInput);
       } catch {
@@ -83,8 +84,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       await setItem(setKeyInput, parsedValue, setTtlInput);
       setSetSuccess(`Key "${setKeyInput}" saved.`);
       onMutated();
-    } catch (err: any) {
-      alert(`Set failed: ${err.message}`);
+    } catch (err) {
+      alert(`Set failed: ${errorMessage(err, 'unknown error')}`);
     }
   };
 
@@ -95,8 +96,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       const res = await purgePattern(purgePatternInput);
       setPurgeResult(res);
       onMutated();
-    } catch (err: any) {
-      alert(`Purge failed: ${err.message}`);
+    } catch (err) {
+      alert(`Purge failed: ${errorMessage(err, 'unknown error')}`);
     }
   };
 
@@ -111,8 +112,8 @@ export const OperationsPanel: React.FC<OperationsPanelProps> = ({ config, select
       });
       setConfigSuccess('Settings saved.');
       onMutated();
-    } catch (err: any) {
-      alert(`Update failed: ${err.message}`);
+    } catch (err) {
+      alert(`Update failed: ${errorMessage(err, 'unknown error')}`);
     }
   };
 

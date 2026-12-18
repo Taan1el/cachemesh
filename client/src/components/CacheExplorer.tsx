@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, Eye, Trash2, Inbox } from 'lucide-react';
 import type { CacheItemMetadata } from '../../../shared/types.js';
 import { deleteItem, clearAll } from '../services/index.js';
+import { errorMessage } from '../utils/errors.js';
 
 interface CacheExplorerProps {
   entries: CacheItemMetadata[];
@@ -24,8 +25,8 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
     try {
       await deleteItem(key);
       onMutated();
-    } catch (err: any) {
-      alert(`Delete failed: ${err.message}`);
+    } catch (err) {
+      alert(`Delete failed: ${errorMessage(err, 'unknown error')}`);
     }
   };
 
@@ -34,8 +35,8 @@ export const CacheExplorer: React.FC<CacheExplorerProps> = ({ entries, onMutated
       try {
         await clearAll();
         onMutated();
-      } catch (err: any) {
-        alert(`Clear failed: ${err.message}`);
+      } catch (err) {
+        alert(`Clear failed: ${errorMessage(err, 'unknown error')}`);
       }
     }
   };

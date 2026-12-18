@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { StampedeDemoResult } from '../../../shared/types.js';
 import { runStampedeDemo } from '../services/index.js';
 import { pluralize } from '../utils/pluralize.js';
+import { errorMessage } from '../utils/errors.js';
 
 interface StampedeSandboxProps {
   onSuccess: () => void;
@@ -29,8 +30,8 @@ export const StampedeSandbox: React.FC<StampedeSandboxProps> = ({ onSuccess }) =
       });
       setLastResult(result);
       onSuccess();
-    } catch (err: any) {
-      setError(err.message || 'Simulation failed');
+    } catch (err) {
+      setError(errorMessage(err, 'Simulation failed'));
     } finally {
       setIsRunning(false);
     }
