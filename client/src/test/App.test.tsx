@@ -51,6 +51,12 @@ describe('CacheMesh Dashboard', () => {
           json: async () => ({ success: true, data: mockStats }),
         });
       }
+      if (url.includes('/origin/entities')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: [{ id: 'product:pro-mesh', category: 'product', name: 'Pro', payload: {}, updatedAt: '' }] }),
+        });
+      }
       if (url.includes('/cache/entries')) {
         return Promise.resolve({
           ok: true,

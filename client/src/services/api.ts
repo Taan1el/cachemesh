@@ -6,6 +6,7 @@ import type {
   InvalidationPatternResult,
   CacheConfig,
   OriginEntity,
+  OriginEntityInput,
   WriteAccess,
 } from '../../../shared/types.js';
 import { getApiKey } from './apiKey.js';
@@ -152,6 +153,18 @@ export async function updateConfig(config: Partial<CacheConfig>): Promise<CacheC
 export async function fetchOriginEntities(): Promise<OriginEntity[]> {
   const res = await fetch(`${API_BASE}/origin/entities`);
   if (!res.ok) throw await errorFrom(res, 'Could not load the origin records');
+  const json = await res.json();
+  return json.data;
+}
+
+export async function saveOriginEntity(entity: OriginEntityInput): Promise<OriginEntity> {
+  const res = await fetch(`${API_BASE}/origin/entities`, {
+    method: 'POST',
+    headers: writeHeaders(true),
+    body: JSON.stringify(entity),
+  });
+  await throwIfUnauthorized(res);
+  if (!res.ok) throw await errorFrom(res, 'Could not save the origin record');
   const json = await res.json();
   return json.data;
 }

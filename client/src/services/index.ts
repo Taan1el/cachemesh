@@ -19,6 +19,7 @@ export const purgePattern = impl.purgePattern;
 export const runStampedeDemo = impl.runStampedeDemo;
 export const updateConfig = impl.updateConfig;
 export const fetchOriginEntities = impl.fetchOriginEntities;
+export const saveOriginEntity = impl.saveOriginEntity;
 
 export { getApiKey, setApiKey, clearApiKey } from './apiKey.js';
 

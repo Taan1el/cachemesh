@@ -11,6 +11,7 @@ import type {
   InvalidationPatternResult,
   CacheConfig,
   OriginEntity,
+  OriginEntityInput,
   WriteAccess,
 } from '../../../shared/types.js';
 import { LIMITS } from '../../../shared/limits.js';
@@ -127,4 +128,13 @@ export async function updateConfig(config: Partial<CacheConfig>): Promise<CacheC
 
 export async function fetchOriginEntities(): Promise<OriginEntity[]> {
   return service.getOriginEntities();
+}
+
+export async function saveOriginEntity(entity: OriginEntityInput): Promise<OriginEntity> {
+  checkKey(entity.id, 'Field "id"');
+  if (typeof entity.category !== 'string' || entity.category.trim().length === 0) throw new Error('Field "category" must be a non-empty string');
+  if (entity.category.length > LIMITS.categoryLength) throw new Error(`Field "category" must be at most ${LIMITS.categoryLength} characters`);
+  if (typeof entity.name !== 'string' || entity.name.trim().length === 0) throw new Error('Field "name" must be a non-empty string');
+  if (entity.name.length > LIMITS.nameLength) throw new Error(`Field "name" must be at most ${LIMITS.nameLength} characters`);
+  return service.upsertOriginEntity(entity.id, entity.category, entity.name, entity.payload ?? {});
 }

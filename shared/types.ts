@@ -73,3 +73,10 @@ export interface ApiResponse<T> {
   latencyMs?: number;
   source?: 'cache' | 'origin';
 }
+
+export interface OriginEntityInput {
+  id: string;
+  category: string;
+  name: string;
+  payload?: Record<string, unknown>;
+}

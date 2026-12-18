@@ -30,6 +30,9 @@ const result = {
   useSingleflight: true,
 };
 
+const origin = ['config:cluster-routing', 'inventory:warehouse-tallinn', 'pricing:eu-vat', 'product:pro-mesh', 'user:101']
+  .map((id) => ({ id, category: id.split(':')[0], name: id, payload: {}, updatedAt: '2026-01-01T00:00:00.000Z' }));
+
 function mockApi(health: unknown = { status: 'ok' }) {
   global.fetch = vi.fn().mockImplementation((url: string) => {
     let data: unknown = {};
@@ -37,6 +40,7 @@ function mockApi(health: unknown = { status: 'ok' }) {
     if (url.includes('/health')) body = health;
     else {
       if (url.includes('/stampede-demo')) data = result;
+      else if (url.includes('/origin/entities')) data = origin;
       else if (url.includes('/cache/stats')) data = stats;
       else if (url.includes('/cache/entries')) data = entries;
       body = { success: true, data };
@@ -80,6 +84,13 @@ describe('accessibility checks', () => {
     const { user, container } = await openApp();
     await user.click(screen.getByRole('button', { name: /send 30 requests/i }));
     await screen.findByText('Origin calls');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('add origin key form with its error summary has no violations', async () => {
+    const { user, container } = await openApp();
+    await user.click(await screen.findByRole('button', { name: 'Add key' }));
+    await screen.findByText('There is a problem');
     expect(await axe(container)).toHaveNoViolations();
   });
 
