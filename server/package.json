@@ -14,11 +14,11 @@
     "bench": "tsx scripts/bench.ts"
   },
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "helmet": "^9.0.0",
+    "pino": "^10.4.0"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.0",
     "@types/supertest": "^6.0.2",

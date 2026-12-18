@@ -67,7 +67,9 @@ describe('API key guard: key configured', () => {
     const res = await request(app).post('/api/cache/item').send({ key: 'blocked', value: 1 });
 
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ success: false, error: 'API key required for this request.' });
+    // The older fields stay next to the problem fields so existing clients keep working.
+    expect(res.body).toMatchObject({ success: false, error: 'API key required for this request.', status: 401, type: 'urn:cachemesh:problem:api-key-required' });
+    expect(res.headers['content-type']).toMatch(/^application\/problem\+json/);
     expect(res.headers['www-authenticate']).toMatch(/^Bearer/);
     expect(service.getAllEntries().some((entry) => entry.key === 'blocked')).toBe(false);
   });
@@ -135,14 +137,14 @@ describe('API key guard: key configured', () => {
     expect(service.getAllEntries().some((entry) => entry.key === 'doomed')).toBe(false);
   });
 
-  it('answers a CORS preflight without a key so browsers can send the header', async () => {
+  it('grants no cross-origin access: the dashboard is same-origin and the dev server proxies /api', async () => {
     const res = await request(app)
       .options('/api/cache/item')
-      .set('Origin', 'http://localhost:5173')
+      .set('Origin', 'https://elsewhere.example')
       .set('Access-Control-Request-Method', 'POST')
       .set('Access-Control-Request-Headers', 'authorization,content-type');
 
-    expect(res.status).toBe(204);
-    expect(res.headers['access-control-allow-headers']).toMatch(/authorization/i);
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.headers['access-control-allow-headers']).toBeUndefined();
   });
 });

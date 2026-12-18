@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler } from 'express';
+import { sendProblem } from '../utils/problem.js';
 
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -38,10 +39,13 @@ export function requireApiKeyForWrites(apiKey: string | undefined): RequestHandl
     const provided = extractKey(req);
     if (provided !== undefined && timingSafeEqual(digest(provided), expected)) return next();
 
-    res.setHeader('WWW-Authenticate', 'Bearer realm="cachemesh"');
-    res.status(401).json({
-      success: false,
-      error: provided === undefined ? 'API key required for this request.' : 'Invalid API key.',
+    req.log?.warn({ event: 'auth.failed', reason: provided === undefined ? 'missing_key' : 'invalid_key', method: req.method }, 'write request refused');
+    const message = provided === undefined ? 'API key required for this request.' : 'Invalid API key.';
+    sendProblem(req, res, 401, {
+      code: provided === undefined ? 'api-key-required' : 'api-key-invalid',
+      detail: `${message} Send it as "Authorization: Bearer <key>" or in the X-API-Key header.`,
+      error: message,
+      headers: { 'WWW-Authenticate': 'Bearer realm="cachemesh"' },
     });
   };
 }
