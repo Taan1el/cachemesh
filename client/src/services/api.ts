@@ -22,6 +22,22 @@ function writeHeaders(withJsonBody: boolean): Record<string, string> {
   return headers;
 }
 
+/**
+ * Builds an Error from a failed response. The server answers errors as
+ * application/problem+json (with the older `error` field kept); `error` is
+ * preferred because it is the short form, `detail` is the fallback. A body
+ * that is not JSON falls back to the given text and the status.
+ */
+export async function errorFrom(res: Response, fallback: string): Promise<Error> {
+  const body: unknown = await res.json().catch(() => undefined);
+  if (body && typeof body === 'object') {
+    const { error, detail } = body as { error?: unknown; detail?: unknown };
+    if (typeof error === 'string' && error) return new Error(error);
+    if (typeof detail === 'string' && detail) return new Error(detail);
+  }
+  return new Error(`${fallback} (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}).`);
+}
+
 // A 401 needs a different message from any other failure: the fix is on this
 // page (enter the key), not on the server.
 async function throwIfUnauthorized(res: Response): Promise<void> {
@@ -40,14 +56,14 @@ export async function fetchWriteAccess(): Promise<WriteAccess> {
 
 export async function fetchStats(): Promise<CacheStats> {
   const res = await fetch(`${API_BASE}/cache/stats`);
-  if (!res.ok) throw new Error(`Failed to fetch stats: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not load the cache stats');
   const json = await res.json();
   return json.data;
 }
 
 export async function fetchEntries(): Promise<CacheItemMetadata[]> {
   const res = await fetch(`${API_BASE}/cache/entries`);
-  if (!res.ok) throw new Error(`Failed to fetch entries: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not load the cache entries');
   const json = await res.json();
   return json.data;
 }
@@ -68,10 +84,7 @@ export async function getItem(
 
   const url = `${API_BASE}/cache/item/${encodeURIComponent(key)}?${params.toString()}`;
   const res = await fetch(url);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  if (!res.ok) throw await errorFrom(res, 'Could not read the key');
   return res.json();
 }
 
@@ -82,10 +95,7 @@ export async function setItem(key: string, value: unknown, ttlSeconds?: number):
     body: JSON.stringify({ key, value, ttlSeconds }),
   });
   await throwIfUnauthorized(res);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  if (!res.ok) throw await errorFrom(res, 'Could not store the key');
 }
 
 export async function deleteItem(key: string): Promise<void> {
@@ -94,13 +104,13 @@ export async function deleteItem(key: string): Promise<void> {
     headers: writeHeaders(false),
   });
   await throwIfUnauthorized(res);
-  if (!res.ok) throw new Error(`Failed to delete key: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not delete the key');
 }
 
 export async function clearAll(): Promise<void> {
   const res = await fetch(`${API_BASE}/cache/clear`, { method: 'POST', headers: writeHeaders(false) });
   await throwIfUnauthorized(res);
-  if (!res.ok) throw new Error(`Failed to clear cache: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not clear the cache');
 }
 
 export async function purgePattern(pattern: string): Promise<InvalidationPatternResult> {
@@ -110,7 +120,7 @@ export async function purgePattern(pattern: string): Promise<InvalidationPattern
     body: JSON.stringify({ pattern }),
   });
   await throwIfUnauthorized(res);
-  if (!res.ok) throw new Error(`Failed to purge pattern: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not purge the pattern');
   const json = await res.json();
   return json.data;
 }
@@ -122,7 +132,7 @@ export async function runStampedeDemo(req: StampedeDemoRequest): Promise<Stamped
     body: JSON.stringify(req),
   });
   await throwIfUnauthorized(res);
-  if (!res.ok) throw new Error(`Stampede simulation failed: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'The stampede simulation did not run');
   const json = await res.json();
   return json.data;
 }
@@ -134,14 +144,14 @@ export async function updateConfig(config: Partial<CacheConfig>): Promise<CacheC
     body: JSON.stringify(config),
   });
   await throwIfUnauthorized(res);
-  if (!res.ok) throw new Error(`Failed to update config: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not save the settings');
   const json = await res.json();
   return json.data;
 }
 
 export async function fetchOriginEntities(): Promise<OriginEntity[]> {
   const res = await fetch(`${API_BASE}/origin/entities`);
-  if (!res.ok) throw new Error(`Failed to fetch origin entities: ${res.statusText}`);
+  if (!res.ok) throw await errorFrom(res, 'Could not load the origin records');
   const json = await res.json();
   return json.data;
 }

@@ -13,6 +13,7 @@ import type {
   OriginEntity,
   WriteAccess,
 } from '../../../shared/types.js';
+import { LIMITS } from '../../../shared/limits.js';
 import { CacheService } from '../../../shared/cache.service.js';
 import { BrowserOriginStore } from './browserOriginStore.js';
 
@@ -47,6 +48,11 @@ export async function fetchEntries(): Promise<CacheItemMetadata[]> {
   return service.getAllEntries();
 }
 
+function checkKey(key: unknown, label: string): asserts key is string {
+  if (typeof key !== 'string' || key.trim().length === 0) throw new Error(`${label} must be a non-empty string`);
+  if (key.length > LIMITS.keyLength) throw new Error(`${label} must be at most ${LIMITS.keyLength} characters`);
+}
+
 export async function getItem(
   key: string,
   options?: { delay?: number; singleflight?: boolean }
@@ -57,6 +63,7 @@ export async function getItem(
   latencyMs: number;
   metadata?: CacheItemMetadata;
 }> {
+  checkKey(key, 'Key');
   const result = await service.get(key, {
     simulatedOriginDelayMs: options?.delay,
     useSingleflight: options?.singleflight,
@@ -76,16 +83,15 @@ export async function getItem(
 }
 
 export async function setItem(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
-  if (typeof key !== 'string' || key.trim().length === 0) {
-    throw new Error('Field "key" must be a non-empty string');
-  }
-  if (ttlSeconds !== undefined && (!Number.isFinite(ttlSeconds) || ttlSeconds < 0)) {
-    throw new Error('Field "ttlSeconds" must be a non-negative number');
+  checkKey(key, 'Field "key"');
+  if (ttlSeconds !== undefined && (!Number.isFinite(ttlSeconds) || ttlSeconds < 0 || ttlSeconds > LIMITS.maxTtlSeconds)) {
+    throw new Error(`Field "ttlSeconds" must be a non-negative number of at most ${LIMITS.maxTtlSeconds}`);
   }
   service.set(key, value, ttlSeconds);
 }
 
 export async function deleteItem(key: string): Promise<void> {
+  checkKey(key, 'Key');
   service.delete(key);
 }
 
@@ -94,10 +100,13 @@ export async function clearAll(): Promise<void> {
 }
 
 export async function purgePattern(pattern: string): Promise<InvalidationPatternResult> {
+  if (typeof pattern !== 'string' || pattern.trim().length === 0) throw new Error('Field "pattern" must be a non-empty string');
+  if (pattern.length > LIMITS.patternLength) throw new Error(`Field "pattern" must be at most ${LIMITS.patternLength} characters`);
   return service.purgePattern(pattern);
 }
 
 export async function runStampedeDemo(req: StampedeDemoRequest): Promise<StampedeDemoResult> {
+  checkKey(req.key, 'Field "key"');
   const count = Math.min(Math.max(1, Math.round(req.concurrentRequests) || 1), 200);
   return service.runStampedeDemo({ ...req, concurrentRequests: count });
 }
@@ -105,6 +114,13 @@ export async function runStampedeDemo(req: StampedeDemoRequest): Promise<Stamped
 export async function updateConfig(config: Partial<CacheConfig>): Promise<CacheConfig> {
   if (config.policy !== undefined && config.policy !== 'LRU' && config.policy !== 'LFU') {
     throw new Error('Field "policy" must be "LRU" or "LFU"');
+  }
+  const { capacity, defaultTtlSeconds } = config;
+  if (capacity !== undefined && (!Number.isInteger(capacity) || capacity < 1 || capacity > LIMITS.maxCapacity)) {
+    throw new Error(`Field "capacity" must be a positive integer of at most ${LIMITS.maxCapacity}`);
+  }
+  if (defaultTtlSeconds !== undefined && (!Number.isFinite(defaultTtlSeconds) || defaultTtlSeconds < 0 || defaultTtlSeconds > LIMITS.maxTtlSeconds)) {
+    throw new Error(`Field "defaultTtlSeconds" must be a non-negative number of at most ${LIMITS.maxTtlSeconds}`);
   }
   return service.updateConfig(config);
 }

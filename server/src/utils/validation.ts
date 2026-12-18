@@ -1,17 +1,9 @@
 // Input checks shared by the routes. Every message says what was wrong and
 // what is accepted, so it can be shown to the caller as it is.
 
-export const LIMITS = {
-  /** Cache keys and origin entity ids. */
-  keyLength: 256,
-  /** Purge patterns. */
-  patternLength: 256,
-  categoryLength: 64,
-  nameLength: 200,
-  /** One year. */
-  maxTtlSeconds: 31_536_000,
-  maxCapacity: 100_000,
-} as const;
+import { LIMITS } from '../../../shared/limits.js';
+
+export { LIMITS };
 
 export type Check = string | undefined;
 
