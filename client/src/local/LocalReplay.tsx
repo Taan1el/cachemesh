@@ -17,12 +17,14 @@ export function LocalReplay() {
   const [report, setReport] = useState<ReplayReport | null>(null);
   const [ready, setReady] = useState(false); const [busy, setBusy] = useState(false); const [recover, setRecover] = useState(false);
   const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [persistence, setPersistence] = useState('');
+  const errorSummary = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState(''); const [ttl, setTtl] = useState(''); const [target, setTarget] = useState('');
   const revision = useRef(0); const active = useRef(true); const pending = useRef(false);
   const [dialog, setDialog] = useState(false); const [format, setFormat] = useState<LogFormat | 'backup'>('csv');
   const [file, setFile] = useState<File | null>(null); const [importError, setImportError] = useState('');
   const [replacement, setReplacement] = useState<Workspace | null>(null);
   useEffect(() => { if (replacement && !busy) document.getElementById('confirm-replacement')?.focus(); }, [replacement, busy]);
+  useEffect(() => { if (error && !busy) errorSummary.current?.focus(); }, [error, busy]);
   const [exportKind, setExportKind] = useState('backup'); const opener = useRef<HTMLElement | null>(null); const modal = useRef<HTMLDivElement>(null);
   function show(next: Workspace) { setData(next); setSizes(next.settings.sizes.join(', ')); setTtl(String(next.settings.ttlMs)); setTarget(targetPercentText(next.settings.targetHitRate)); }
   async function reload() {
@@ -86,7 +88,7 @@ export function LocalReplay() {
   const enabled = ready && !busy;
   return <main className="local-main"><header className="local-heading"><div><h1>CacheMesh</h1><p>Replay an access log before choosing a cache size.</p></div><button disabled={busy || !(ready || recover)} onClick={event => { opener.current = event.currentTarget; setFile(null); setReplacement(null); setImportError(''); setDialog(true); }}>Import file</button></header>
     <p className="local-boundary">This is an offline analyzer, not a running cache gateway. Results describe this log with an initially empty cache; capacities count keys, not bytes.</p>
-    {error && <div role="alert" className="local-error">{error} <button disabled={busy} onClick={() => void reload()}>Reload saved</button></div>}
+    {error && <div ref={errorSummary} role="alert" tabIndex={-1} className="local-error">{error} <button disabled={busy} onClick={() => void reload()}>Reload saved</button></div>}
     <p role="status" className="local-status">{busy ? 'Processing locally...' : <>{notice || 'Import CSV or one key per line to begin.'}{persistence && ` ${persistence}`}</>}</p>
     {notice.startsWith('Saved') && <button className="local-backup" disabled={busy} onClick={() => { downloadFile('cachemesh-workspace.json', JSON.stringify(data, null, 2), 'application/json'); setNotice('Backup exported. Keep it outside this browser.'); }}>Export a workspace backup</button>}
     <div className="local-stats"><div><span>Accesses</span><strong>{data.accesses.length.toLocaleString()}</strong></div><div><span>Distinct keys</span><strong>{distinctKeys.toLocaleString()}</strong></div><div><span>Tested capacities</span><strong>{data.settings.sizes.length}</strong></div></div>

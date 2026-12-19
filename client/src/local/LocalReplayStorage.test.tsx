@@ -58,7 +58,21 @@ describe('saving in the browser', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('no space left');
     expect(alert).toHaveTextContent('Export a backup');
+    await waitFor(() => expect(alert).toHaveFocus());
     expect(screen.getByLabelText('Capacities, in keys')).toHaveValue('1,2');
     expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the validation error after a failed replay save', async () => {
+    render(<LocalReplay />);
+    const button = screen.getByRole('button', { name: 'Save and replay' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Capacities, in keys'), { target: { value: '' } });
+    button.focus();
+    fireEvent.click(button);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Enter capacities');
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(store.saveWorkspace).not.toHaveBeenCalled();
   });
 });
