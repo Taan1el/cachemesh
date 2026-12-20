@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- When saving the replay settings fails (a validation error or a full or refused browser store), focus moves to the error message so keyboard and screen reader users land on the cause.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added
